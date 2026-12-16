@@ -54,8 +54,9 @@ app:
   google:
     client-id: ${GOOGLE_CLIENT_ID:}
   cors:
-    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,https://shaantroop-web-deploy.vercel.app,https://shaantroop-k65kxghy0-shaantroop-1899.vercel.app}
-  frontend-url: ${FRONTEND_URL:http://localhost:3000,https://shaantroop-web-deploy.vercel.app,https://shaantroop-k65kxghy0-shaantroop-1899.vercel.app}
+    cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,https://shaant-roop.vercel.app,https://shaantroop-k65kxghy0-shaantroop-1899.vercel.app}
+  frontend-url: ${FRONTEND_URL:https://shaant-roop.vercel.app}
   nimbuspost:
     webhook-secret: ${NIMBUSPOST_WEBHOOK_SECRET:}
   cloudinary:
@@ -65,6 +66,10 @@ app:
   cookie:
     secure: ${COOKIE_SECURE:true}
     same-site: ${COOKIE_SAME_SITE:None}
+  brevo:
+    api-key: ${BREVO_API_KEY:}
+    sender-email: ${BREVO_SENDER_EMAIL:}
+    sender-name: ${BREVO_SENDER_NAME:Shaant Roop}
 
 management:
   health:
