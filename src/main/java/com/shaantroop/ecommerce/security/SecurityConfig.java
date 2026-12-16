@@ -60,12 +60,13 @@ public class SecurityConfig {
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
 
                         // 3. OTHER PUBLIC ROUTES
-                        // 3. OTHER PUBLIC ROUTES
                         .requestMatchers(HttpMethod.GET, "/uploads/**").permitAll() // Allow serving static images
                         .requestMatchers(HttpMethod.GET, "/api/settings/**").permitAll() // Allow public settings fetch
                                                                                          // (GET only)
                         .requestMatchers("/api/auth/**").permitAll() // Allow auth endpoints
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll() // Allow health checks only
+                        .requestMatchers(HttpMethod.GET, "/api/health").permitAll() // Lightweight keep-alive (no DB
+                                                                                    // check)
                         .requestMatchers("/api/webhooks/**").permitAll() // Allow webhook endpoints
                         .requestMatchers(HttpMethod.POST, "/api/orders").permitAll() // STRICT POST ONLY for guest
 
