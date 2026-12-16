@@ -6,12 +6,6 @@ server:
       min-spare: 5
 
 spring:
-  datasource:
-    hikari:
-      maximum-pool-size: 5
-      minimum-idle: 0
-
-spring:
   application:
     name: ecommerce
   servlet:
@@ -23,6 +17,9 @@ spring:
     driver-class-name: org.postgresql.Driver
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 0
   flyway:
     enabled: true
     baseline-on-migrate: true
