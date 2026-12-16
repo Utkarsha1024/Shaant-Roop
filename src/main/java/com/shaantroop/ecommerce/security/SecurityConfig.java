@@ -40,6 +40,8 @@ public class SecurityConfig {
         http
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .csrf(csrf -> csrf.disable())
+                .httpBasic(basic -> basic.disable())
+                .formLogin(form -> form.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         // 1. PUBLIC STOREFRONT (GET ONLY)
@@ -58,13 +60,14 @@ public class SecurityConfig {
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
 
                         // 3. OTHER PUBLIC ROUTES
-                        .requestMatchers("/uploads/**").permitAll() // Allow serving static images
-                        .requestMatchers("/api/settings/**").permitAll() // Allow public settings fetch
+                        // 3. OTHER PUBLIC ROUTES
+                        .requestMatchers(HttpMethod.GET, "/uploads/**").permitAll() // Allow serving static images
+                        .requestMatchers(HttpMethod.GET, "/api/settings/**").permitAll() // Allow public settings fetch
+                                                                                         // (GET only)
                         .requestMatchers("/api/auth/**").permitAll() // Allow auth endpoints
-                        .requestMatchers("/actuator/**").permitAll() // Allow health checks
+                        .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll() // Allow health checks only
                         .requestMatchers("/api/webhooks/**").permitAll() // Allow webhook endpoints
                         .requestMatchers(HttpMethod.POST, "/api/orders").permitAll() // STRICT POST ONLY for guest
-                                                                                     // checkout
 
                         // 4. CATCH-ALL
                         .anyRequest().authenticated())

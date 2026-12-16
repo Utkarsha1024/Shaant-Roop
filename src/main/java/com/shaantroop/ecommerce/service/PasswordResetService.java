@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -23,9 +24,17 @@ public class PasswordResetService {
 
     @Transactional
     public void initiatePasswordReset(String email) {
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("No account found with that email"));
+        if (email == null || email.isBlank()) {
+            return;
+        }
 
+        Optional<User> userOpt = userRepository.findByEmail(email.trim().toLowerCase());
+        if (userOpt.isEmpty()) {
+            // Return silently to prevent account enumeration
+            return;
+        }
+
+        User user = userOpt.get();
         tokenRepository.deleteByUser(user);
         tokenRepository.flush();
 
@@ -42,12 +51,19 @@ public class PasswordResetService {
 
     @Transactional
     public void completePasswordReset(String token, String newPassword) {
-        PasswordResetToken resetToken = tokenRepository.findByToken(token)
-                .orElseThrow(() -> new RuntimeException("Invalid password reset token"));
+        if (token == null || token.isBlank()) {
+            throw new IllegalArgumentException("Password reset token is required");
+        }
+        if (newPassword == null || newPassword.length() < 8) {
+            throw new IllegalArgumentException("Password must be at least 8 characters long");
+        }
+
+        PasswordResetToken resetToken = tokenRepository.findByToken(token.trim())
+                .orElseThrow(() -> new IllegalArgumentException("Invalid password reset token"));
 
         if (resetToken.isExpired()) {
             tokenRepository.delete(resetToken);
-            throw new RuntimeException("Password reset token has expired");
+            throw new IllegalArgumentException("Password reset token has expired");
         }
 
         User user = resetToken.getUser();

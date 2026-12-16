@@ -64,6 +64,10 @@ public class OrderService {
                 throw new IllegalArgumentException("Insufficient stock for product: " + product.getName());
             }
 
+            if (product.isDiscontinued()) {
+                throw new IllegalArgumentException("Product is no longer available: " + product.getName());
+            }
+
             if (product.getStockQuantity() != -1) {
                 product.setStockQuantity(product.getStockQuantity() - qty);
                 productRepository.save(product);
@@ -154,11 +158,16 @@ public class OrderService {
 
         OrderStatus previousStatus = order.getStatus();
 
-        // Restore stock once when transitioning into CANCELLED from a non-cancelled
-        // state
+        if (previousStatus == OrderStatus.CANCELLED && newStatus != OrderStatus.CANCELLED) {
+            throw new IllegalArgumentException("Cancelled orders cannot be reopened.");
+        }
+
         if (newStatus == OrderStatus.CANCELLED && previousStatus != OrderStatus.CANCELLED) {
             for (OrderItem item : order.getItems()) {
-                Product product = item.getProduct();
+                if (item.getProduct() == null) {
+                    continue;
+                }
+                Product product = productRepository.findByIdForUpdate(item.getProduct().getId()).orElse(null);
                 if (product == null || product.getStockQuantity() == -1) {
                     continue;
                 }

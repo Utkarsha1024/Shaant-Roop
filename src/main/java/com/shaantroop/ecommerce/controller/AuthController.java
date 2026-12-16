@@ -13,6 +13,8 @@ import com.shaantroop.ecommerce.enums.UserRole;
 import com.shaantroop.ecommerce.model.User;
 import com.shaantroop.ecommerce.repository.UserRepository;
 import com.shaantroop.ecommerce.security.JwtService;
+import com.shaantroop.ecommerce.service.PasswordResetService;
+import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
@@ -20,12 +22,11 @@ import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
-import com.shaantroop.ecommerce.service.PasswordResetService;
 
 import java.util.Collections;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.Map;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -39,6 +40,12 @@ public class AuthController {
     @Value("${app.google.client-id}")
     private String googleClientId;
 
+    @Value("${app.cookie.secure:false}")
+    private boolean cookieSecure;
+
+    @Value("${app.cookie.same-site:Lax}")
+    private String cookieSameSite;
+
     @Autowired
     public AuthController(UserRepository userRepository, PasswordEncoder passwordEncoder, JwtService jwtService,
             PasswordResetService passwordResetService) {
@@ -49,19 +56,22 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public ResponseEntity<?> register(@RequestBody RegisterRequest request) {
-        if (userRepository.existsByUsername(request.getUsername())) {
+    public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest request) {
+        String username = request.getUsername().trim();
+        String email = request.getEmail().trim().toLowerCase();
+
+        if (userRepository.existsByUsername(username)) {
             return ResponseEntity.badRequest().body("Username is already taken");
         }
-        if (userRepository.existsByEmail(request.getEmail())) {
+        if (userRepository.existsByEmail(email)) {
             return ResponseEntity.badRequest().body("Email is already registered");
         }
 
         User user = User.builder()
-                .username(request.getUsername())
-                .email(request.getEmail())
+                .username(username)
+                .email(email)
                 .passwordHash(passwordEncoder.encode(request.getPassword()))
-                .role(UserRole.CUSTOMER) // Hardcoded based on requirements
+                .role(UserRole.CUSTOMER)
                 .build();
 
         user = userRepository.save(user);
@@ -69,23 +79,18 @@ public class AuthController {
         String token = jwtService.generateToken(user.getUsername(), user.getRole().name());
         AuthResponse authResponse = new AuthResponse(token, UserDTO.fromEntity(user));
 
-        ResponseCookie jwtCookie = ResponseCookie.from("shaantroop_token", token)
-                .httpOnly(true)
-                .secure(true) // Enforces HTTPS (note: may require localhost exception in dev)
-                .path("/")
-                .maxAge(24 * 60 * 60)
-                .build();
-
         return ResponseEntity.ok()
-                .header(HttpHeaders.SET_COOKIE, jwtCookie.toString())
+                .header(HttpHeaders.SET_COOKIE, buildJwtCookie(token, 24 * 60 * 60).toString())
                 .body(authResponse);
     }
 
     @PostMapping("/login")
-    public ResponseEntity<?> login(@RequestBody LoginRequest request) {
-        Optional<User> userOpt = userRepository.findByUsername(request.getUsernameOrEmail());
+    public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request) {
+        String identifier = request.getUsernameOrEmail() != null ? request.getUsernameOrEmail().trim() : "";
+
+        Optional<User> userOpt = userRepository.findByUsername(identifier);
         if (userOpt.isEmpty()) {
-            userOpt = userRepository.findByEmail(request.getUsernameOrEmail());
+            userOpt = userRepository.findByEmail(identifier.toLowerCase());
         }
 
         if (userOpt.isEmpty() || !passwordEncoder.matches(request.getPassword(), userOpt.get().getPasswordHash())) {
@@ -96,20 +101,13 @@ public class AuthController {
         String token = jwtService.generateToken(user.getUsername(), user.getRole().name());
         AuthResponse authResponse = new AuthResponse(token, UserDTO.fromEntity(user));
 
-        ResponseCookie jwtCookie = ResponseCookie.from("shaantroop_token", token)
-                .httpOnly(true)
-                .secure(true) // Enforces HTTPS (note: may require localhost exception in dev)
-                .path("/")
-                .maxAge(24 * 60 * 60)
-                .build();
-
         return ResponseEntity.ok()
-                .header(HttpHeaders.SET_COOKIE, jwtCookie.toString())
+                .header(HttpHeaders.SET_COOKIE, buildJwtCookie(token, 24 * 60 * 60).toString())
                 .body(authResponse);
     }
 
     @PostMapping("/google")
-    public ResponseEntity<?> googleLogin(@RequestBody GoogleLoginRequest request) {
+    public ResponseEntity<?> googleLogin(@Valid @RequestBody GoogleLoginRequest request) {
         try {
             GoogleIdTokenVerifier verifier = new GoogleIdTokenVerifier.Builder(new NetHttpTransport(),
                     new GsonFactory())
@@ -122,15 +120,17 @@ public class AuthController {
             }
 
             GoogleIdToken.Payload payload = idToken.getPayload();
-            String email = payload.getEmail();
+            if (!Boolean.TRUE.equals(payload.getEmailVerified()) || payload.getEmail() == null) {
+                return ResponseEntity.status(401).body("Google email is not verified");
+            }
 
-            // Check if user exists
+            String email = payload.getEmail().trim().toLowerCase();
+
             Optional<User> userOpt = userRepository.findByEmail(email);
             User user;
             if (userOpt.isPresent()) {
                 user = userOpt.get();
             } else {
-                // Register new user
                 user = User.builder()
                         .username(email)
                         .email(email)
@@ -143,46 +143,41 @@ public class AuthController {
             String token = jwtService.generateToken(user.getUsername(), user.getRole().name());
             AuthResponse authResponse = new AuthResponse(token, UserDTO.fromEntity(user));
 
-            ResponseCookie jwtCookie = ResponseCookie.from("shaantroop_token", token)
-                    .httpOnly(true)
-                    .secure(true)
-                    .path("/")
-                    .maxAge(24 * 60 * 60)
-                    .build();
-
             return ResponseEntity.ok()
-                    .header(HttpHeaders.SET_COOKIE, jwtCookie.toString())
+                    .header(HttpHeaders.SET_COOKIE, buildJwtCookie(token, 24 * 60 * 60).toString())
                     .body(authResponse);
 
         } catch (Exception e) {
-            return ResponseEntity.status(401).body("Error verifying Google ID token: " + e.getMessage());
+            return ResponseEntity.status(401).body("Google authentication failed");
         }
     }
 
     @PostMapping("/logout")
     public ResponseEntity<?> logout() {
-        // Expire the HttpOnly cookie immediately by setting maxAge to 0
-        ResponseCookie expiredCookie = ResponseCookie.from("shaantroop_token", "")
-                .httpOnly(true)
-                .secure(true)
-                .path("/")
-                .maxAge(0)
-                .build();
-
         return ResponseEntity.ok()
-                .header(HttpHeaders.SET_COOKIE, expiredCookie.toString())
+                .header(HttpHeaders.SET_COOKIE, buildJwtCookie("", 0).toString())
                 .body("Logged out successfully");
     }
 
     @PostMapping("/forgot-password")
     public ResponseEntity<?> forgotPassword(@RequestBody Map<String, String> request) {
         passwordResetService.initiatePasswordReset(request.get("email"));
-        return ResponseEntity.ok(Map.of("message", "Password reset link sent to your email."));
+        return ResponseEntity.ok(Map.of("message", "If an account exists for that email, a reset link has been sent."));
     }
 
     @PostMapping("/reset-password")
     public ResponseEntity<?> resetPassword(@RequestBody Map<String, String> request) {
         passwordResetService.completePasswordReset(request.get("token"), request.get("newPassword"));
         return ResponseEntity.ok(Map.of("message", "Password reset successfully."));
+    }
+
+    private ResponseCookie buildJwtCookie(String value, long maxAgeSeconds) {
+        return ResponseCookie.from("shaantroop_token", value)
+                .httpOnly(true)
+                .secure(cookieSecure)
+                .sameSite(cookieSameSite)
+                .path("/")
+                .maxAge(maxAgeSeconds)
+                .build();
     }
 }

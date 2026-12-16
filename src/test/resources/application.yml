@@ -1,11 +1,69 @@
 spring:
+  application:
+    name: ecommerce
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 10MB
   datasource:
     url: jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
     driver-class-name: org.h2.Driver
     username: sa
     password:
+  flyway:
+    enabled: false
   jpa:
     database-platform: org.hibernate.dialect.H2Dialect
+    open-in-view: false
     hibernate:
-      ddl-auto: update
-    show-sql: true
+      ddl-auto: create-drop
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: false
+  security:
+    jwt:
+      secret-key: dGVzdC1zZWNyZXQta2V5LWZvci1qdW5pdC10ZXN0aW5nLTMyLWJ5dGVzLWxvbmc=
+      expiration: 86400000
+  mail:
+    host: localhost
+    port: 25
+    username: test@example.com
+    password: test-password
+    properties:
+      mail:
+        smtp:
+          auth: false
+          starttls:
+            enable: false
+
+app:
+  admin:
+    email: admin@test.local
+    password: TestAdminPassword123!
+  google:
+    client-id: test-google-client-id
+  cors:
+    allowed-origins: http://localhost:3000
+  frontend-url: http://localhost:3000
+  nimbuspost:
+    webhook-secret: test-webhook-secret-123456
+  cloudinary:
+    cloud-name: ""
+    api-key: ""
+    api-secret: ""
+  cookie:
+    secure: false
+    same-site: Lax
+
+management:
+  health:
+    mail:
+      enabled: false
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
