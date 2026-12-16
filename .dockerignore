@@ -4,6 +4,7 @@
 
 # Maven build output (Stage 1 runs 'mvn clean package' inside the container)
 target/
+uploads/
 
 # IDE / editor artefacts
 .idea/

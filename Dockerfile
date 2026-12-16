@@ -22,4 +22,4 @@ COPY --from=builder /app/target/*.jar app.jar
 EXPOSE 8085
 
 # Define the entry point command to execute the application
-ENTRYPOINT ["java", "-jar", "app.jar"]
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=65.0", "-XX:+UseSerialGC", "-Djava.security.egd=file:/dev/./urandom", "-jar", "app.jar"]

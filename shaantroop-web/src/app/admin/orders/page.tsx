@@ -3,9 +3,16 @@
 import { useState, useEffect, useCallback } from "react";
 import AdminDashboardLayout from "@/components/admin/AdminDashboardLayout";
 import { assetUrl } from "@/lib/assetUrl";
+import { exportOrdersToExcel, exportOrdersToPDF } from "@/lib/exportOrders";
 
 /* ─── Types ──────────────────────────────────────────────────────────── */
-type OrderStatus = "PENDING" | "SHIPPED" | "DELIVERED" | "CANCELLED";
+type OrderStatus =
+  | "PROCESSING"
+  | "SHIPPED"
+  | "OUT_FOR_DELIVERY"
+  | "DELIVERED"
+  | "DELIVERY_FAILED"
+  | "CANCELLED";
 
 interface OrderItemDetail {
   id: number;
@@ -26,6 +33,7 @@ interface Order {
   shippingCost: number;
   totalAmount: number;
   status: OrderStatus;
+  awbNumber?: string | null;
   createdAt: string;
   updatedAt: string;
   items: OrderItemDetail[];
@@ -34,14 +42,23 @@ interface Order {
 /* ─── Constants ──────────────────────────────────────────────────────── */
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8085";
 
-const STATUS_OPTIONS: OrderStatus[] = ["PENDING", "SHIPPED", "DELIVERED", "CANCELLED"];
+const NIMBUSPOST_TRACKING_URL = "https://nimbuspost.com/tracking/";
+
+const STATUS_OPTIONS: OrderStatus[] = [
+  "PROCESSING",
+  "SHIPPED",
+  "OUT_FOR_DELIVERY",
+  "DELIVERED",
+  "DELIVERY_FAILED",
+  "CANCELLED",
+];
 
 const STATUS_META: Record<
   OrderStatus,
   { label: string; bg: string; text: string; dot: string }
 > = {
-  PENDING: {
-    label: "Pending",
+  PROCESSING: {
+    label: "Processing",
     bg: "#FEF4CA",
     text: "#9E7200",
     dot: "#F5B800",
@@ -52,11 +69,23 @@ const STATUS_META: Record<
     text: "#174019",
     dot: "#1E5021",
   },
+  OUT_FOR_DELIVERY: {
+    label: "Out for Delivery",
+    bg: "#E0F2FE",
+    text: "#0369A1",
+    dot: "#0284C7",
+  },
   DELIVERED: {
     label: "Delivered",
     bg: "#EEF4EC",
     text: "#2D6B2A",
     dot: "#458841",
+  },
+  DELIVERY_FAILED: {
+    label: "Failed / RTO",
+    bg: "#FFEDD5",
+    text: "#C2410C",
+    dot: "#EA580C",
   },
   CANCELLED: {
     label: "Cancelled",
@@ -80,7 +109,7 @@ function authHeaders(): HeadersInit {
 
 function formatDate(iso: string) {
   // 1. Force JavaScript to recognize the backend timestamp as UTC
-  const utcString = iso.endsWith('Z') ? iso : `${iso}Z`;
+  const utcString = iso.endsWith("Z") ? iso : `${iso}Z`;
   const date = new Date(utcString);
 
   // 2. Format the output explicitly to Indian Standard Time (IST)
@@ -109,7 +138,7 @@ function formatAmount(amount: number) {
 
 /* ─── Status Badge ───────────────────────────────────────────────────── */
 function StatusBadge({ status }: { status: OrderStatus }) {
-  const meta = STATUS_META[status];
+  const meta = STATUS_META[status] ?? STATUS_META.PROCESSING;
   return (
     <span
       className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold"
@@ -211,15 +240,34 @@ function StatusDropdown({
 function OrderRow({
   order,
   onStatusUpdate,
+  onAwbSave,
   isExpanded,
   onToggle,
 }: {
   order: Order;
   onStatusUpdate: (id: number, status: OrderStatus) => Promise<void>;
+  onAwbSave: (id: number, awbNumber: string) => Promise<void>;
   isExpanded: boolean;
   onToggle: (id: number) => void;
 }) {
   const colSpan = 7;
+  const [awbInput, setAwbInput] = useState(order.awbNumber ?? "");
+  const [savingAwb, setSavingAwb] = useState(false);
+
+  useEffect(() => {
+    setAwbInput(order.awbNumber ?? "");
+  }, [order.awbNumber]);
+
+  async function submitAwb(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingAwb(true);
+    try {
+      await onAwbSave(order.id, awbInput.trim());
+    } finally {
+      setSavingAwb(false);
+    }
+  }
+
   return (
     <>
       <tr
@@ -414,7 +462,7 @@ function OrderRow({
                 </div>
               </div>
 
-              {/* Shipping Info */}
+              {/* Shipping Info & AWB */}
               <div className="px-6 py-5">
                 <p
                   className="text-[10px] uppercase tracking-widest font-semibold mb-3"
@@ -457,6 +505,72 @@ function OrderRow({
                     </div>
                   ))}
                 </dl>
+
+                {/* ── NimbusPost AWB Form ── */}
+                <form
+                  onSubmit={submitAwb}
+                  onClick={(e) => e.stopPropagation()}
+                  className="mt-5 pt-4 border-t space-y-2.5"
+                  style={{ borderColor: "#CDE0C9" }}
+                >
+                  <label
+                    htmlFor={`awb-${order.id}`}
+                    className="block text-[10px] uppercase tracking-widest font-semibold"
+                    style={{
+                      fontFamily: "var(--font-inter), sans-serif",
+                      color: "#2D6B2A",
+                      letterSpacing: "0.12em",
+                    }}
+                  >
+                    NimbusPost AWB Number
+                  </label>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      id={`awb-${order.id}`}
+                      type="text"
+                      value={awbInput}
+                      onChange={(e) => setAwbInput(e.target.value)}
+                      placeholder="Enter AWB number"
+                      className="flex-1 min-w-[180px] px-3 py-2 rounded-lg text-xs font-mono outline-none"
+                      style={{
+                        border: "1.5px solid #CDE0C9",
+                        background: "white",
+                        color: "#0F2B10",
+                      }}
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingAwb}
+                      className="px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-60"
+                      style={{
+                        background: "#1E5021",
+                        color: "white",
+                        fontFamily: "var(--font-inter), sans-serif",
+                      }}
+                    >
+                      {savingAwb ? "Saving..." : "Save AWB"}
+                    </button>
+                  </div>
+
+                  {order.awbNumber && (
+                    <a
+                      href={NIMBUSPOST_TRACKING_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(order.awbNumber!).catch(() => { });
+                      }}
+                      className="inline-block text-xs font-medium underline"
+                      style={{
+                        color: "#1E5021",
+                        fontFamily: "var(--font-inter), sans-serif",
+                      }}
+                    >
+                      Track on NimbusPost ↗
+                    </a>
+                  )}
+                </form>
               </div>
             </div>
           </td>
@@ -473,6 +587,8 @@ export default function AdminOrdersPage() {
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [expandedOrderId, setExpandedOrderId] = useState<number | null>(null);
+  const [statusFilter, setStatusFilter] = useState<OrderStatus | "ALL">("ALL");
+  const [exporting, setExporting] = useState<"excel" | "pdf" | null>(null);
 
   function toggleExpanded(id: number) {
     setExpandedOrderId((prev) => (prev === id ? null : id));
@@ -511,6 +627,8 @@ export default function AdminOrdersPage() {
   /* Update order status in-place (optimistic) */
   const handleStatusUpdate = useCallback(
     async (id: number, newStatus: OrderStatus) => {
+      const previousStatus = orders.find((o) => o.id === id)?.status;
+
       // Optimistic update
       setOrders((prev) =>
         prev.map((o) => (o.id === id ? { ...o, status: newStatus } : o))
@@ -526,18 +644,43 @@ export default function AdminOrdersPage() {
         showToast(`Order #${id} → ${STATUS_META[newStatus].label}`);
       } catch (err) {
         // Roll back on failure
-        setOrders((prev) =>
-          prev.map((o) =>
-            o.id === id ? { ...o, status: o.status } : o
-          )
-        );
+        if (previousStatus) {
+          setOrders((prev) =>
+            prev.map((o) =>
+              o.id === id ? { ...o, status: previousStatus } : o
+            )
+          );
+        }
         showToast(
           `Failed to update order #${id}: ${err instanceof Error ? err.message : "Unknown error"}`
         );
       }
     },
-    []
+    [orders]
   );
+
+  /* Save NimbusPost AWB number */
+  const handleAwbSave = useCallback(async (id: number, awbNumber: string) => {
+    try {
+      const res = await fetch(`${API}/api/admin/orders/${id}/awb`, {
+        method: "PUT",
+        headers: authHeaders(),
+        body: JSON.stringify({ awbNumber }),
+      });
+      if (!res.ok) throw new Error(`Server returned ${res.status}`);
+      const updated: Order = await res.json();
+      setOrders((prev) => prev.map((o) => (o.id === id ? updated : o)));
+      showToast(
+        updated.awbNumber
+          ? `AWB saved for Order #${id}`
+          : `AWB cleared for Order #${id}`
+      );
+    } catch (err) {
+      showToast(
+        `Failed to save AWB: ${err instanceof Error ? err.message : "Unknown error"}`
+      );
+    }
+  }, []);
 
   /* Summary counts */
   const counts = orders.reduce(
@@ -547,6 +690,31 @@ export default function AdminOrdersPage() {
     },
     {} as Record<OrderStatus, number>
   );
+
+  const filteredOrders =
+    statusFilter === "ALL"
+      ? orders
+      : orders.filter((o) => o.status === statusFilter);
+
+  async function handleExport(type: "excel" | "pdf") {
+    if (filteredOrders.length === 0) return;
+    setExporting(type);
+    try {
+      if (type === "excel") {
+        await exportOrdersToExcel(filteredOrders, statusFilter);
+        showToast(`Exported ${filteredOrders.length} orders to Excel`);
+      } else {
+        await exportOrdersToPDF(filteredOrders, statusFilter);
+        showToast(`Exported ${filteredOrders.length} orders to PDF`);
+      }
+    } catch (err) {
+      showToast(
+        `Export failed: ${err instanceof Error ? err.message : "Unknown error"}`
+      );
+    } finally {
+      setExporting(null);
+    }
+  }
 
   return (
     <AdminDashboardLayout title="Orders">
@@ -569,17 +737,23 @@ export default function AdminOrdersPage() {
           </div>
         )}
 
-        {/* ── Summary cards ── */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        {/* ── Summary cards (click to filter) ── */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           {STATUS_OPTIONS.map((s) => {
             const meta = STATUS_META[s];
+            const isActive = statusFilter === s;
             return (
-              <div
+              <button
                 key={s}
-                className="rounded-xl p-4 border"
+                type="button"
+                onClick={() =>
+                  setStatusFilter((prev) => (prev === s ? "ALL" : s))
+                }
+                className="rounded-xl p-4 border text-left transition-all duration-150 cursor-pointer"
                 style={{
                   background: meta.bg,
-                  borderColor: meta.dot + "40",
+                  borderColor: isActive ? meta.text : meta.dot + "40",
+                  boxShadow: isActive ? `0 0 0 2px ${meta.text}33` : "none",
                 }}
               >
                 <p
@@ -601,32 +775,85 @@ export default function AdminOrdersPage() {
                 >
                   {loading ? "—" : (counts[s] ?? 0)}
                 </p>
-              </div>
+              </button>
             );
           })}
         </div>
 
         {/* ── Orders table ── */}
         <section aria-labelledby="orders-table-heading">
-          <h2
-            id="orders-table-heading"
-            className="text-xs uppercase tracking-widest mb-3 font-semibold"
-            style={{
-              fontFamily: "var(--font-inter), sans-serif",
-              color: "#2D6B2A",
-              letterSpacing: "0.12em",
-            }}
-          >
-            All Orders
-            {!loading && (
-              <span
-                className="ml-2 normal-case font-normal text-[11px]"
-                style={{ color: "#6DA669" }}
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+            <div className="flex items-center gap-2">
+              <h2
+                id="orders-table-heading"
+                className="text-xs uppercase tracking-widest font-semibold"
+                style={{
+                  fontFamily: "var(--font-inter), sans-serif",
+                  color: "#2D6B2A",
+                  letterSpacing: "0.12em",
+                }}
               >
-                ({orders.length} total)
-              </span>
-            )}
-          </h2>
+                {statusFilter === "ALL"
+                  ? "All Orders"
+                  : `${STATUS_META[statusFilter].label} Orders`}
+                {!loading && (
+                  <span
+                    className="ml-2 normal-case font-normal text-[11px]"
+                    style={{ color: "#6DA669" }}
+                  >
+                    ({filteredOrders.length}
+                    {statusFilter !== "ALL" ? ` of ${orders.length}` : " total"})
+                  </span>
+                )}
+              </h2>
+              {statusFilter !== "ALL" && (
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter("ALL")}
+                  className="text-[11px] px-2 py-0.5 rounded-full underline cursor-pointer"
+                  style={{
+                    color: "#1E5021",
+                    background: "#EEF4EC",
+                    fontFamily: "var(--font-inter), sans-serif",
+                  }}
+                >
+                  Clear filter
+                </button>
+              )}
+            </div>
+
+            {/* ── Export Actions ── */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleExport("excel")}
+                disabled={loading || filteredOrders.length === 0 || exporting !== null}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                style={{
+                  background: "#EEF4EC",
+                  color: "#1E5021",
+                  border: "1.5px solid #CDE0C9",
+                  fontFamily: "var(--font-inter), sans-serif",
+                }}
+              >
+                {exporting === "excel" ? "Exporting..." : "Download Excel (.xlsx)"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleExport("pdf")}
+                disabled={loading || filteredOrders.length === 0 || exporting !== null}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                style={{
+                  background: "#1E5021",
+                  color: "white",
+                  fontFamily: "var(--font-inter), sans-serif",
+                }}
+              >
+                {exporting === "pdf" ? "Exporting..." : "Download PDF"}
+              </button>
+            </div>
+          </div>
 
           {loading ? (
             /* Skeleton */
@@ -658,7 +885,7 @@ export default function AdminOrdersPage() {
                 Retry
               </button>
             </div>
-          ) : orders.length === 0 ? (
+          ) : filteredOrders.length === 0 ? (
             <div
               className="rounded-2xl border border-dashed px-6 py-12 text-center"
               style={{
@@ -667,7 +894,9 @@ export default function AdminOrdersPage() {
               }}
             >
               <p className="text-sm" style={{ color: "#6DA669" }}>
-                No orders yet. They&apos;ll appear here once customers place them.
+                {statusFilter === "ALL"
+                  ? "No orders yet. They'll appear here once customers place them."
+                  : `No ${STATUS_META[statusFilter].label.toLowerCase()} orders found.`}
               </p>
             </div>
           ) : (
@@ -710,11 +939,12 @@ export default function AdminOrdersPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {orders.map((order) => (
+                    {filteredOrders.map((order) => (
                       <OrderRow
                         key={order.id}
                         order={order}
                         onStatusUpdate={handleStatusUpdate}
+                        onAwbSave={handleAwbSave}
                         isExpanded={expandedOrderId === order.id}
                         onToggle={toggleExpanded}
                       />

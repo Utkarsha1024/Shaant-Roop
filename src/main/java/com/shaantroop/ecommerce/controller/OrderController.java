@@ -1,14 +1,11 @@
 package com.shaantroop.ecommerce.controller;
 
 import com.shaantroop.ecommerce.dto.OrderDTO;
+import com.shaantroop.ecommerce.dto.UpdateOrderAwbDTO;
 import com.shaantroop.ecommerce.dto.UpdateOrderStatusDTO;
-import com.shaantroop.ecommerce.enums.OrderStatus;
 import com.shaantroop.ecommerce.exception.ResourceNotFoundException;
 import com.shaantroop.ecommerce.model.Order;
-import com.shaantroop.ecommerce.model.OrderItem;
-import com.shaantroop.ecommerce.model.Product;
 import com.shaantroop.ecommerce.repository.OrderRepository;
-import com.shaantroop.ecommerce.repository.ProductRepository;
 import com.shaantroop.ecommerce.service.OrderService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Sort;
@@ -24,14 +21,11 @@ import java.util.stream.Collectors;
 public class OrderController {
 
     private final OrderRepository orderRepository;
-    private final ProductRepository productRepository;
     private final OrderService orderService;
 
     public OrderController(OrderRepository orderRepository,
-                           ProductRepository productRepository,
-                           OrderService orderService) {
+            OrderService orderService) {
         this.orderRepository = orderRepository;
-        this.productRepository = productRepository;
         this.orderService = orderService;
     }
 
@@ -47,36 +41,27 @@ public class OrderController {
     }
 
     @PutMapping("/{id}/status")
-    @Transactional
     public ResponseEntity<OrderDTO> updateOrderStatus(
             @PathVariable Long id,
             @Valid @RequestBody UpdateOrderStatusDTO request) {
+        return ResponseEntity.ok(orderService.updateOrderStatus(id, request.getStatus()));
+    }
+
+    @PutMapping("/{id}/awb")
+    @Transactional
+    public ResponseEntity<OrderDTO> updateOrderAwb(
+            @PathVariable Long id,
+            @Valid @RequestBody UpdateOrderAwbDTO request) {
 
         Order order = orderRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Order", "id", id));
 
-        OrderStatus previousStatus = order.getStatus();
-        OrderStatus newStatus = request.getStatus();
+        String awb = request.getAwbNumber() != null ? request.getAwbNumber().trim() : "";
+        order.setAwbNumber(awb.isEmpty() ? null : awb);
 
-        // ── Restock on cancellation ──────────────────────────────────────────
-        // Only restore stock when transitioning INTO CANCELLED from a non-cancelled
-        // state, to avoid double-restocking if the status is set to CANCELLED again.
-        if (newStatus == OrderStatus.CANCELLED && previousStatus != OrderStatus.CANCELLED) {
-            for (OrderItem item : order.getItems()) {
-                Product product = item.getProduct();
-                // Skip items whose product has been soft-deleted (product is null)
-                // or that use the Made-to-Order sentinel value (-1).
-                if (product == null || product.getStockQuantity() == -1) {
-                    continue;
-                }
-                product.setStockQuantity(product.getStockQuantity() + item.getQuantity());
-                productRepository.save(product);
-            }
-        }
-
-        order.setStatus(newStatus);
+        // Status stays PROCESSING until NimbusPost webhook reports Picked Up / In
+        // Transit
         Order updatedOrder = orderRepository.save(order);
-
         return ResponseEntity.ok(orderService.mapToDTO(updatedOrder));
     }
 }

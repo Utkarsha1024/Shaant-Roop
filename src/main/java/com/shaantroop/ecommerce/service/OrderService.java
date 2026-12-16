@@ -44,7 +44,7 @@ public class OrderService {
                 .contactEmail(request.getContactEmail())
                 .contactPhone(request.getContactPhone())
                 .shippingAddress(request.getShippingAddress())
-                .status(OrderStatus.PENDING)
+                .status(OrderStatus.PROCESSING)
                 .build();
 
         if (username != null) {
@@ -140,9 +140,34 @@ public class OrderService {
                 .shippingCost(order.getShippingCost())
                 .totalAmount(order.getTotalAmount())
                 .status(order.getStatus())
+                .awbNumber(order.getAwbNumber())
                 .items(itemDTOs)
                 .createdAt(order.getCreatedAt())
                 .updatedAt(order.getUpdatedAt())
                 .build();
+    }
+
+    @Transactional
+    public OrderDTO updateOrderStatus(Long orderId, OrderStatus newStatus) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Order", "id", orderId));
+
+        OrderStatus previousStatus = order.getStatus();
+
+        // Restore stock once when transitioning into CANCELLED from a non-cancelled
+        // state
+        if (newStatus == OrderStatus.CANCELLED && previousStatus != OrderStatus.CANCELLED) {
+            for (OrderItem item : order.getItems()) {
+                Product product = item.getProduct();
+                if (product == null || product.getStockQuantity() == -1) {
+                    continue;
+                }
+                product.setStockQuantity(product.getStockQuantity() + item.getQuantity());
+                productRepository.save(product);
+            }
+        }
+
+        order.setStatus(newStatus);
+        return mapToDTO(orderRepository.save(order));
     }
 }

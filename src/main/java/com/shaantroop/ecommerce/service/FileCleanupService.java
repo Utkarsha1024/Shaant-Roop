@@ -14,32 +14,42 @@ import java.util.stream.Collectors;
 public class FileCleanupService {
 
     private final ProductRepository productRepository;
+    private final CloudinaryService cloudinaryService;
     private final Path uploadDir;
 
-    public FileCleanupService(ProductRepository productRepository) {
+    public FileCleanupService(
+            ProductRepository productRepository,
+            CloudinaryService cloudinaryService) {
         this.productRepository = productRepository;
+        this.cloudinaryService = cloudinaryService;
         this.uploadDir = Paths.get("uploads");
     }
 
     public int cleanupOrphanedImages() {
-        File folder = uploadDir.toFile();
-        if (!folder.exists() || !folder.isDirectory()) {
-            return 0;
+        List<String> databaseUrls = productRepository.findAllImageUrls();
+        int deletedCount = 0;
+
+        if (cloudinaryService.isEnabled()) {
+            deletedCount += cloudinaryService.cleanupOrphanedImages(Set.copyOf(databaseUrls));
         }
 
-        List<String> databaseUrls = productRepository.findAllImageUrls();
-        Set<String> databaseFilenames = databaseUrls.stream()
+        File folder = uploadDir.toFile();
+        if (!folder.exists() || !folder.isDirectory()) {
+            return deletedCount;
+        }
+
+        Set<String> localFilenames = databaseUrls.stream()
+                .filter(url -> !url.startsWith("http://") && !url.startsWith("https://"))
                 .map(url -> url.substring(url.lastIndexOf("/") + 1))
                 .collect(Collectors.toSet());
 
         File[] files = folder.listFiles();
         if (files == null) {
-            return 0;
+            return deletedCount;
         }
 
-        int deletedCount = 0;
         for (File file : files) {
-            if (file.isFile() && !databaseFilenames.contains(file.getName())) {
+            if (file.isFile() && !localFilenames.contains(file.getName())) {
                 if (file.delete()) {
                     deletedCount++;
                 }

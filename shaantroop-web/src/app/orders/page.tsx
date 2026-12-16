@@ -4,26 +4,34 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
-import { api } from "@/lib/apiFetch";
 import { assetUrl } from "@/lib/assetUrl";
 import type { OrderDTO } from "@/lib/types";
+import OrderTrackingCard from "@/components/OrderTrackingCard";
 
 // ─── Status badge config ──────────────────────────────────────────────────────
 
-type OrderStatus = "PENDING" | "SHIPPED" | "DELIVERED" | "CANCELLED";
+type OrderStatus =
+  | "PROCESSING"
+  | "SHIPPED"
+  | "OUT_FOR_DELIVERY"
+  | "DELIVERED"
+  | "DELIVERY_FAILED"
+  | "CANCELLED";
 
 const STATUS_CONFIG: Record<
   OrderStatus,
   { label: string; bg: string; text: string; dot: string }
 > = {
-  PENDING: { label: "Pending", bg: "#FEF9E7", text: "#92640A", dot: "#F4C130" },
+  PROCESSING: { label: "Processing", bg: "#FEF9E7", text: "#92640A", dot: "#F4C130" },
   SHIPPED: { label: "Shipped", bg: "#EFF6FF", text: "#1D4ED8", dot: "#3B82F6" },
+  OUT_FOR_DELIVERY: { label: "Out for Delivery", bg: "#E0F2FE", text: "#0369A1", dot: "#0284C7" },
   DELIVERED: { label: "Delivered", bg: "#EEF4EC", text: "#234A31", dot: "#3A7D44" },
+  DELIVERY_FAILED: { label: "Delivery Failed", bg: "#FFEDD5", text: "#C2410C", dot: "#EA580C" },
   CANCELLED: { label: "Cancelled", bg: "#FEF2F2", text: "#B91C1C", dot: "#EF4444" },
 };
 
 function StatusBadge({ status }: { status: OrderStatus }) {
-  const cfg = STATUS_CONFIG[status] ?? STATUS_CONFIG.PENDING;
+  const cfg = STATUS_CONFIG[status] ?? STATUS_CONFIG.PROCESSING;
   return (
     <span
       className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold"
@@ -636,6 +644,9 @@ export default function MyOrdersPage() {
                           </p>
                         </div>
                       </div>
+
+                      {/* Shipment tracking */}
+                      <OrderTrackingCard awbNumber={order.awbNumber} />
                     </div>
                   )}
                 </div>

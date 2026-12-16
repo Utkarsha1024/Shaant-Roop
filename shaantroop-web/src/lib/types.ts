@@ -107,7 +107,14 @@ export interface OrderDTO {
   subTotal: number;
   shippingCost: number;
   totalAmount: number;
-  status: "PENDING" | "SHIPPED" | "DELIVERED" | "CANCELLED";
+  status:
+  | "PROCESSING"
+  | "SHIPPED"
+  | "OUT_FOR_DELIVERY"
+  | "DELIVERED"
+  | "DELIVERY_FAILED"
+  | "CANCELLED";
+  awbNumber?: string | null;
   items: OrderItemDTO[];
   createdAt: string;
   updatedAt: string;

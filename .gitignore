@@ -15,3 +15,6 @@ target/
 # OS specific files
 .DS_Store
 Thumbs.db
+
+# Local uploaded test images
+uploads/

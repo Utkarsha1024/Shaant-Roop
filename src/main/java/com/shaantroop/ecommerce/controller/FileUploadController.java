@@ -1,5 +1,6 @@
 package com.shaantroop.ecommerce.controller;
 
+import com.shaantroop.ecommerce.service.CloudinaryService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -18,21 +19,19 @@ import java.util.UUID;
 @RequestMapping("/api/upload")
 public class FileUploadController {
 
-    /** Only these MIME types are accepted for product images. */
     private static final Set<String> ALLOWED_MIME_TYPES = Set.of(
             "image/jpeg",
             "image/png",
-            "image/webp"
-    );
+            "image/webp");
 
-    /** Extensions that must always be rejected, regardless of MIME type. */
     private static final Set<String> BLOCKED_EXTENSIONS = Set.of(
-            ".html", ".htm", ".svg", ".xml", ".js", ".php", ".jsp"
-    );
+            ".html", ".htm", ".svg", ".xml", ".js", ".php", ".jsp");
 
+    private final CloudinaryService cloudinaryService;
     private final Path fileStorageLocation = Paths.get("uploads").toAbsolutePath().normalize();
 
-    public FileUploadController() {
+    public FileUploadController(CloudinaryService cloudinaryService) {
+        this.cloudinaryService = cloudinaryService;
         try {
             Files.createDirectories(this.fileStorageLocation);
         } catch (Exception ex) {
@@ -43,16 +42,21 @@ public class FileUploadController {
 
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<Map<String, String>> uploadFile(@RequestParam("file") MultipartFile file) {
+    public ResponseEntity> uploadFile(@RequestParam("file") MultipartFile file) {
         try {
-            // ── 1. Validate MIME type ────────────────────────────────────────
+            if (file.isEmpty()) {
+                return ResponseEntity.badRequest().body(
+                        Map.of("error", "Uploaded file is empty."));
+            }
+
+            // 1. Validate MIME type
             String contentType = file.getContentType();
             if (contentType == null || !ALLOWED_MIME_TYPES.contains(contentType.toLowerCase())) {
                 return ResponseEntity.badRequest().body(
                         Map.of("error", "Invalid file type. Only JPEG, PNG, and WebP images are allowed."));
             }
 
-            // ── 2. Validate file extension ───────────────────────────────────
+            // 2. Validate file extension
             String originalFileName = file.getOriginalFilename();
             String fileExtension = "";
             if (originalFileName != null && originalFileName.contains(".")) {
@@ -64,10 +68,13 @@ public class FileUploadController {
                         Map.of("error", "File extension '" + fileExtension + "' is not allowed."));
             }
 
-            // ── 3. Force a safe extension derived from the MIME type ─────────
-            // This prevents any extension spoofing: even if the original file
-            // was named "exploit.php.jpg", we discard the original extension
-            // entirely and derive one from the validated content type.
+            // 3. Upload to Cloudinary if configured (Production)
+            if (cloudinaryService.isEnabled()) {
+                String secureUrl = cloudinaryService.uploadProductImage(file);
+                return ResponseEntity.ok(Map.of("imageUrl", secureUrl));
+            }
+
+            // 4. Local disk fallback (Development without Cloudinary keys)
             String safeExtension = switch (contentType.toLowerCase()) {
                 case "image/jpeg" -> ".jpg";
                 case "image/png"  -> ".png";
@@ -75,10 +82,9 @@ public class FileUploadController {
                 default           -> "";
             };
 
-            String uniqueFileName = UUID.randomUUID().toString() + safeExtension;
+            String uniqueFileName = UUID.randomUUID() + safeExtension;
             Path targetLocation = this.fileStorageLocation.resolve(uniqueFileName).normalize();
 
-            // ── 4. Guard against path traversal ──────────────────────────────
             if (!targetLocation.startsWith(this.fileStorageLocation)) {
                 return ResponseEntity.badRequest().body(
                         Map.of("error", "Invalid file path."));
@@ -86,12 +92,8 @@ public class FileUploadController {
 
             Files.copy(file.getInputStream(), targetLocation, StandardCopyOption.REPLACE_EXISTING);
 
-            // Only save the relative path
-            String fileDownloadUri = "/uploads/" + uniqueFileName;
-
             Map<String, String> response = new HashMap<>();
-            response.put("imageUrl", fileDownloadUri);
-
+            response.put("imageUrl", "/uploads/" + uniqueFileName);
             return ResponseEntity.ok(response);
         } catch (Exception ex) {
             return ResponseEntity.internalServerError().build();

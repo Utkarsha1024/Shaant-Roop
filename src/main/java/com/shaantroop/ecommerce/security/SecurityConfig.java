@@ -62,6 +62,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/settings/**").permitAll() // Allow public settings fetch
                         .requestMatchers("/api/auth/**").permitAll() // Allow auth endpoints
                         .requestMatchers("/actuator/**").permitAll() // Allow health checks
+                        .requestMatchers("/api/webhooks/**").permitAll() // Allow webhook endpoints
                         .requestMatchers(HttpMethod.POST, "/api/orders").permitAll() // STRICT POST ONLY for guest
                                                                                      // checkout
 
