@@ -87,6 +87,7 @@ services:
       HOST: 0.0.0.0
       HOSTNAME: 0.0.0.0
       WATCHPACK_POLLING: "true"
+      INTERNAL_API_URL: http://backend:8085
     volumes:
       - ./shaantroop-web:/app # Map host source code
       - /app/node_modules # Anonymous volume: use container's node_modules

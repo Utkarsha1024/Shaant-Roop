@@ -19,6 +19,7 @@ import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -60,8 +61,8 @@ public class TrackingWebhookController {
         }
 
         String awb = str(payload.get("awb_number"));
-        String statusCode = str(payload.get("status_code")).toUpperCase();
-        String status = str(payload.get("status")).toLowerCase();
+        String statusCode = str(payload.get("status_code")).toUpperCase(Locale.ROOT);
+        String status = str(payload.get("status")).toLowerCase(Locale.ROOT);
 
         if (awb.isEmpty()) {
             return ResponseEntity.ok(Map.of("message", "No AWB in event"));
@@ -108,7 +109,7 @@ public class TrackingWebhookController {
         // 1. Pre-pickup & unmapped states -> keep PROCESSING
         if ("UNK".equals(code) || "unknown".equals(status)
                 || "PP".equals(code) || "PF".equals(code) || "PEX".equals(code)
-                || status.isEmpty()
+                || (code.isEmpty() && status.isEmpty())
                 || "booked".equals(status)
                 || "pickup pending".equals(status)
                 || "pending pickup".equals(status)
@@ -157,8 +158,11 @@ public class TrackingWebhookController {
     }
 
     private boolean isValidSignature(byte[] rawBody, String signatureHeader) {
-        if (webhookSecret == null || webhookSecret.isBlank()
-                || signatureHeader == null || !signatureHeader.startsWith("sha256=")) {
+        if (webhookSecret == null || webhookSecret.isBlank() || signatureHeader == null) {
+            return false;
+        }
+        String normalized = signatureHeader.trim().toLowerCase(Locale.ROOT);
+        if (!normalized.startsWith("sha256=")) {
             return false;
         }
         try {
@@ -167,7 +171,7 @@ public class TrackingWebhookController {
             String expected = "sha256=" + HexFormat.of().formatHex(mac.doFinal(rawBody));
             return MessageDigest.isEqual(
                     expected.getBytes(StandardCharsets.UTF_8),
-                    signatureHeader.trim().getBytes(StandardCharsets.UTF_8));
+                    normalized.getBytes(StandardCharsets.UTF_8));
         } catch (Exception e) {
             return false;
         }

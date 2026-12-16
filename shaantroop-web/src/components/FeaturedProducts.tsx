@@ -5,13 +5,13 @@ import { useCart } from "@/context/CartContext";
 import { assetUrl } from "@/lib/assetUrl";
 import type { Product } from "@/lib/types";
 
-// ─── NEW: Dual-URL Strategy to prevent Docker Hairpin crashes ─────────
+// ─── Dual-URL Strategy (Docker internal network vs Vercel / Browser) ──
 const IS_SERVER = typeof window === "undefined";
 
-// 1. THE DATA FETCHER (Smart Routing)
-// Server uses internal Docker network, Phone uses Public IP
 const API_BASE_URL = IS_SERVER
-  ? "http://backend:8085"
+  ? (process.env.INTERNAL_API_URL ??
+    process.env.NEXT_PUBLIC_API_URL ??
+    "http://localhost:8085")
   : (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8085");
 
 // 2. Asset URLs are handled by the shared assetUrl() helper in @/lib/assetUrl.ts

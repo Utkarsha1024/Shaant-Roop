@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { useRouter } from "next/navigation";
+import { API_BASE_URL } from "@/lib/apiFetch";
 import type { UserDTO } from "@/lib/types";
 
 interface AuthContextValue {
@@ -21,6 +22,20 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 const USER_KEY = "shaantroop_user";
 
+function setAdminRouteCookie(isAdmin: boolean) {
+  if (typeof document === "undefined") return;
+  const secure =
+    typeof window !== "undefined" && window.location.protocol === "https:"
+      ? "; Secure"
+      : "";
+
+  if (isAdmin) {
+    document.cookie = `shaantroop_admin=1; path=/; max-age=86400; SameSite=Lax${secure}`;
+  } else {
+    document.cookie = `shaantroop_admin=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/; SameSite=Lax${secure}`;
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [user, setUser] = useState<UserDTO | null>(null);
@@ -30,9 +45,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     try {
       const raw = localStorage.getItem(USER_KEY);
-      if (raw) setUser(JSON.parse(raw) as UserDTO);
+      if (raw) {
+        const parsed = JSON.parse(raw) as UserDTO;
+        setUser(parsed);
+        setAdminRouteCookie(parsed.role === "ADMIN");
+      } else {
+        setAdminRouteCookie(false);
+      }
     } catch {
-      // Ignore corrupt storage
+      setAdminRouteCookie(false);
     } finally {
       setIsLoading(false);
     }
@@ -41,18 +62,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback((userData: UserDTO, token: string) => {
     localStorage.setItem(USER_KEY, JSON.stringify(userData));
     localStorage.setItem("shaantroop_token", token);
+    setAdminRouteCookie(userData.role === "ADMIN");
     setUser(userData);
   }, []);
 
   const logout = useCallback(() => {
-    // Nuke the Next.js middleware cookie client-side
-    document.cookie = "shaantroop_token=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
+    // Expire the backend HttpOnly JWT cookie on Render
+    fetch(`${API_BASE_URL}/api/auth/logout`, {
+      method: "POST",
+      credentials: "include",
+    }).catch(() => {
+      // Proceed with local cleanup even if backend is waking up
+    });
 
-    // Clear local storage state
+    // Clear frontend routing cookies and local storage state
+    setAdminRouteCookie(false);
+    document.cookie =
+      "shaantroop_token=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
     localStorage.removeItem(USER_KEY);
     localStorage.removeItem("shaantroop_token");
 
-    // Clear React state and redirect
     setUser(null);
     router.push("/login");
   }, [router]);
