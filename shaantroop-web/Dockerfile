@@ -24,10 +24,10 @@ COPY . .
 # so they MUST be provided here (not at runtime).
 # Override these via --build-arg when building the image, e.g.:
 #   docker build \
-#     --build-arg NEXT_PUBLIC_API_URL=https://api.shaantroop.com \
+#     --build-arg NEXT_PUBLIC_API_URL=https://shaant-roop.onrender.com \
 #     --build-arg NEXT_PUBLIC_GOOGLE_CLIENT_ID=xxx \
 #     -t shaantroop-web .
-ARG NEXT_PUBLIC_API_URL=http://localhost:8085
+ARG NEXT_PUBLIC_API_URL=https://shaant-roop.onrender.com
 ARG NEXT_PUBLIC_GOOGLE_CLIENT_ID=""
 
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
@@ -44,7 +44,7 @@ WORKDIR /app
 
 # Security: run as a non-root user
 RUN addgroup --system --gid 1001 nodejs \
- && adduser  --system --uid 1001 nextjs
+    && adduser  --system --uid 1001 nextjs
 
 # The standalone build is a self-contained Node server — no full
 # node_modules needed at runtime, keeping the image minimal.
