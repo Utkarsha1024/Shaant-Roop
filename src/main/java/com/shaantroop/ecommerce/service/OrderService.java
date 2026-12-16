@@ -8,19 +8,21 @@ import com.shaantroop.ecommerce.enums.OrderStatus;
 import com.shaantroop.ecommerce.exception.ResourceNotFoundException;
 import com.shaantroop.ecommerce.model.Order;
 import com.shaantroop.ecommerce.model.OrderItem;
+import com.shaantroop.ecommerce.model.Product;
 import com.shaantroop.ecommerce.model.User;
 import com.shaantroop.ecommerce.repository.OrderRepository;
 import com.shaantroop.ecommerce.repository.ProductRepository;
 import com.shaantroop.ecommerce.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import com.shaantroop.ecommerce.model.Product;
+
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 
 @Service
+@Transactional(readOnly = true)
 public class OrderService {
 
     private final OrderRepository orderRepository;
@@ -54,7 +56,6 @@ public class OrderService {
         List<OrderItem> items = new ArrayList<>();
 
         for (OrderItemRequestDTO itemRequest : request.getItems()) {
-            // Updated to use the pessimistic lock method
             Product product = productRepository.findByIdForUpdate(itemRequest.getProductId())
                     .orElseThrow(() -> new ResourceNotFoundException("Product", "id", itemRequest.getProductId()));
 
@@ -118,7 +119,6 @@ public class OrderService {
         } else if (totalQuantity == 2) {
             return new BigDecimal("30.00");
         } else {
-            // 1 item or default fallback
             return new BigDecimal("45.00");
         }
     }

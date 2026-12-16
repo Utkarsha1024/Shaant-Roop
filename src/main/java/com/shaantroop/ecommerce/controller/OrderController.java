@@ -30,6 +30,7 @@ public class OrderController {
     }
 
     @GetMapping
+    @Transactional(readOnly = true)
     public ResponseEntity<List<OrderDTO>> getAllOrders() {
         List<Order> orders = orderRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt"));
 
@@ -59,8 +60,7 @@ public class OrderController {
         String awb = request.getAwbNumber() != null ? request.getAwbNumber().trim() : "";
         order.setAwbNumber(awb.isEmpty() ? null : awb);
 
-        // Status stays PROCESSING until NimbusPost webhook reports Picked Up / In
-        // Transit
+        // Status stays PROCESSING until NimbusPost webhook reports Picked Up / In Transit
         Order updatedOrder = orderRepository.save(order);
         return ResponseEntity.ok(orderService.mapToDTO(updatedOrder));
     }
